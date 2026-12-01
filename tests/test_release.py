@@ -14,7 +14,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASE = os.path.join(ROOT, "release", "pshell")
 
 
@@ -44,7 +44,7 @@ class ReleaseTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not os.path.isfile(RELEASE):
-            raise RuntimeError("Run ./build_release before test_release.py")
+            raise RuntimeError("Run ./build_release before tests/test_release.py")
         cls.temp = tempfile.TemporaryDirectory()
         cls.root = cls.temp.name
         cls.home = os.path.join(cls.root, "home")

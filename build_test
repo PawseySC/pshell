@@ -2,5 +2,5 @@
 set -e
 
 echo "Building a zip bundle for testing - use build_release for artifact publishing"
-./build_release
+"$(dirname "$0")/build_release"
 

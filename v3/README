@@ -1,3 +1,0 @@
-docker build .
-
-docker run --rm -it 068f5c462d8d

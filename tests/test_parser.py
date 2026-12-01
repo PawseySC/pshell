@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 
-import parser
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import parser
 import unittest
 
 # global to avoid setup for every test class
