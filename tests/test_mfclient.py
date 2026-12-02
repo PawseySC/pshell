@@ -1,13 +1,17 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import time
 import shutil
 import getpass
+import logging
 import urllib.request, urllib.error, urllib.parse
 import binascii
 import unittest
+from unittest import mock
+import xml.etree.ElementTree as ET
 import mfclient
 import posixpath
 import configparser
@@ -18,17 +22,29 @@ mf_client = None
 ################################################
 # serverless aterm style XML serialisation tests
 ################################################
-class mfclient_syntax(unittest.TestCase):
+class mfclient_main(unittest.TestCase):
 
     def setUp(self):
         global mf_client
         self.mf_client = mf_client
 
+    def test_login_does_not_log_session(self):
+        response = ET.fromstring("<response><session>dummy-session</session></response>")
+        with mock.patch.object(self.mf_client, "aterm_run", return_value=response):
+            with mock.patch.object(self.mf_client, "connect"):
+                with self.assertLogs("mfclient", level="INFO") as logs:
+                    self.mf_client.login(user="dummy", password="dummy", domain="dummy")
+        self.assertEqual(self.mf_client.session, "dummy-session")
+        self.assertNotIn("dummy-session", "\n".join(logs.output))
+        self.mf_client.session = ""
+
 
 # --- helper: remove common XML wrapper
     def _peel(self, text):
-        prefix = '<request><service name="service.execute" session="..."><args>'
+        prefix = '<request><service name="service.execute" session=""><args>'
         postfix = '</args></service></request>'
+# PYTHON3 FIX - convert bytes to string
+        text = text.decode()
         if text.startswith(prefix):
             text = text[len(prefix):]
             text = text[:len(text)-len(postfix)]
@@ -63,7 +79,14 @@ class mfclient_syntax(unittest.TestCase):
     def test_service_add(self):
         line = 'system.service.add :name custom.service :replace-if-exists true :access ACCESS :definition < :element -name arg1 -type string :element -name arg2 -type string -min-occurs 0 -default " " :element -name arg3 -type boolean -min-occurs 0 -default false > :execute \"return [xvalue result [asset.script.execute :id 1 :arg -name namespace [xvalue namespace $args] :arg -name page [xvalue page $args] :arg -name recurse [xvalue recurse $args]]]\"'
         reply = self.mf_client.aterm_run(line, post=False)
-        self.assertEqual(self._peel(reply), '<service name="system.service.add"><name>custom.service</name><replace-if-exists>true</replace-if-exists><access>ACCESS</access><definition><element name="arg1" type="string" /><element default=" " min-occurs="0" name="arg2" type="string" /><element default="false" min-occurs="0" name="arg3" type="boolean" /></definition><execute>return [xvalue result [asset.script.execute :id 1 :arg -name namespace [xvalue namespace $args] :arg -name page [xvalue page $args] :arg -name recurse [xvalue recurse $args]]]</execute></service>')
+        expected = '<service name="system.service.add"><name>custom.service</name><replace-if-exists>true</replace-if-exists><access>ACCESS</access><definition><element name="arg1" type="string" /><element name="arg2" type="string" min-occurs="0" default=" " /><element name="arg3" type="boolean" min-occurs="0" default="false" /></definition><execute>return [xvalue result [asset.script.execute :id 1 :arg -name namespace [xvalue namespace $args] :arg -name page [xvalue page $args] :arg -name recurse [xvalue recurse $args]]]</execute></service>'
+
+        def xml_structure(element):
+            return (element.tag, element.attrib, element.text, element.tail,
+                    [xml_structure(child) for child in element])
+
+        self.assertEqual(xml_structure(ET.fromstring(self._peel(reply))),
+                         xml_structure(ET.fromstring(expected)))
 
     def test_semicolon_value(self):
         line = 'actor.grant :name public:public :type user :role -type role read-only'
@@ -103,7 +126,7 @@ class mfclient_syntax(unittest.TestCase):
         reply = self.mf_client.aterm_run('www.list :namespace "/projects/Data Team/sean\'s dir" :page 1 :size 30', post=False)
         self.assertEqual(self._peel(reply), '<service name="www.list"><namespace>/projects/Data Team/sean\'s dir</namespace><page>1</page><size>30</size></service>')
 
-    def test_xmlns_parsing(self):
+    def test_parsing_xmlns(self):
         reply = self.mf_client.aterm_run(r'asset.set :id 123 :meta < :pawsey:custom < :pawsey-key "pawsey value" >', post=False)
         self.assertEqual(self._peel(reply), '<service name="asset.set"><id>123</id><meta><pawsey:custom xmlns:pawsey="pawsey"><pawsey-key>pawsey value</pawsey-key></pawsey:custom></meta></service>')
 
@@ -116,8 +139,51 @@ class mfclient_syntax(unittest.TestCase):
         self.assertEqual(self._peel(reply), '<service name="asset.get" outputs="1"><id>123</id><format>extended</format></service><outputs-via>session</outputs-via>')
 
     def test_service_execute(self):
-        reply = self.mf_client.aterm_run('service.execute :service -name "asset.create" < :namespace "folder" :name "file" > :input-ticket 1', post=False)
-        self.assertEqual(reply, '<request><service name="service.execute" session="..."><args><service name="asset.create"><namespace>folder</namespace><name>file</name></service><input-ticket>1</input-ticket></args></service></request>')
+        reply = self.mf_client.aterm_run('service.execute :service -name "asset.create" < :namespace "folder" :name "file" > :input-ticket 1', post=False).decode()
+        self.assertEqual(reply, '<request><service name="service.execute" session=""><args><service name="asset.create"><namespace>folder</namespace><name>file</name></service><input-ticket>1</input-ticket></args></service></request>')
+
+# regression test for special characters in password
+    def test_sanitise_password(self):
+# main special chars that cause trouble are <>&'"
+# this tests special chars as first character in string, as well as elsewhere
+        password = '<>"\'1:a[3]b(2)c{4}d*5&A'
+        expect = '&lt;&gt;"\'1:a[3]b(2)c{4}d*5&amp;A'
+        line = "system.logon :domain system :user test :password %s" % password
+        reply = self.mf_client.aterm_run(line, post=False).decode()
+# NB: can't use _xml_sanitise as it changes " to &quot; ... which is NOT correct
+        self.assertEqual(reply, '<request><service name="system.logon"><args><domain>system</domain><user>test</user><password>%s</password></args></service></request>' % expect)
+
+# by default lexer silently drops any text starting with # (comment character)
+    def test_parsing_comments(self):
+        line = r"asset.set :id 123 :name #filename#"
+        reply = self.mf_client.aterm_run(line, post=False).decode()
+        self.assertEqual(reply, '<request><service name="service.execute" session=""><args><service name="asset.set"><id>123</id><name>#filename#</name></service></args></service></request>')
+
+    def test_copy_file(self):
+        reply = self.mf_client.copy_fullpath_get('/folder/file', '/folder/file', '/remote')
+        self.assertEqual(reply, '/remote')
+    def test_copy_folder(self):
+        reply = self.mf_client.copy_fullpath_get('/folder/', '/folder/file', '/remote')
+        self.assertEqual(reply, '/remote/folder')
+    def test_copy_root(self):
+        reply = self.mf_client.copy_fullpath_get('/', '/folder/file', '/remote')
+        self.assertEqual(reply, '/remote/folder')
+    def test_copy_file_wildcard(self):
+        reply = self.mf_client.copy_fullpath_get('/folder/*', '/folder/file', '/remote')
+        self.assertEqual(reply, '/remote')
+    def test_copy_folder_noslash(self):
+        reply = self.mf_client.copy_fullpath_get('/project/folder', '/project/folder/file', '/remote')
+        self.assertEqual(reply, '/remote/folder')
+    def test_copy_root(self):
+        reply = self.mf_client.copy_fullpath_get('/', '/file', '/remote')
+        self.assertEqual(reply, '/remote')
+    def test_copy_parent(self):
+        reply = self.mf_client.copy_fullpath_get('/folder/parent/', '/folder/parent/child/file', '/remote')
+        self.assertEqual(reply, '/remote/parent/child')
+    def test_copy_child(self):
+        reply = self.mf_client.copy_fullpath_get('/folder/parent/child', '/folder/parent/child/file', '/remote')
+        self.assertEqual(reply, '/remote/child')
+
 
 
 ########################################
@@ -128,10 +194,27 @@ class mfclient_bugs(unittest.TestCase):
         global mf_client
         self.mf_client = mf_client
 
-# DONE
-    def test_service_execute(self):
-        reply = self.mf_client.aterm_run('service.execute :service -name "asset.create" < :namespace "folder" :name "file" > :input-ticket 1', post=False)
-        self.assertEqual(reply, '<request><service name="service.execute" session="..."><args><service name="asset.create"><namespace>folder</namespace><name>file</name></service><input-ticket>1</input-ticket></args></service></request>')
+    def test_xml_fail(self):
+# main special chars that cause trouble are <>&'"
+# this tests special chars as first character in string, as well as elsewhere
+        password = '<>"\'1:a[3]b(2)c{4}d*5&A'
+        expect = '&lt;&gt;"\'1:a[3]b(2)c{4}d*5&amp;A'
+        line = "system.logon :domain system :user test :password %s" % password
+        reply = self.mf_client.aterm_run(line, post=False).decode()
+# NB: can't use _xml_sanitise as it changes " to &quot; ... which is NOT correct
+        self.assertEqual(reply, '<request><service name="system.logon"><args><domain>system</domain><user>test</user><password>%s</password></args></service></request>' % expect)
+
+
+# new features
+class mfclient_features(unittest.TestCase):
+    def setUp(self):
+        global mf_client
+        self.mf_client = mf_client
+
+    def test_copy_file(self):
+        reply = self.mf_client.copy_fullpath_get('/folder/file', '/folder/file', '/remote')
+        self.assertEqual(reply, '/remote')
+
 
 
 ######
@@ -139,19 +222,21 @@ class mfclient_bugs(unittest.TestCase):
 ######
 if __name__ == '__main__':
 
-# acquire a dummy (non-connected/authenticated) client instance
+# acquire a dummy client instance
     try:
-        mf_client = mfclient.mf_client("http", "80", "localhost", dummy=True)
+        mf_client = mfclient.mf_client("http", "80", None)
+
         print("\n----------------------------------------------------------------------")
         print("Running offline tests for: mfclient module")
         print("----------------------------------------------------------------------\n")
     except Exception as e:
-        print((str(e)))
+        print(str(e))
         exit(-1)
 
 
 # classes to test
-    test_class_list = [mfclient_syntax]
+    test_class_list = [mfclient_main]
+#    test_class_list = [mfclient_features]
 #    test_class_list = [mfclient_bugs]
 
 
@@ -162,5 +247,5 @@ if __name__ == '__main__':
     suite = unittest.TestSuite(suite_list)
 
 # run suite
-    unittest.TextTestRunner(verbosity=2).run(suite)
+    sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
 

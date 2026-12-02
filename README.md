@@ -17,7 +17,7 @@ require a compatible boto3 installation.
 
 ### How do I run the tests? ###
 
-Run test_all
+Run `./test_all`
 
 ### Command line client ###
 

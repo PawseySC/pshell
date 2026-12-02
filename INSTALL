@@ -11,7 +11,7 @@ The build includes separate dependency sets for Python 3.6-3.12 and Python
 Python runtime.
 
 Run it with `./release/pshell`.
-After building, run `python3 test_release.py` to check the packaged executable.
+After building, run `python3 tests/test_release.py` to check the packaged executable.
 
 
 ### Docker

@@ -7,9 +7,9 @@ import tempfile
 import unittest
 
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-TEST_SCRIPTS = ("test_pshell.py", "test_parser.py", "test_mfclient.py",
-                "test_s3client.py", "test_runner.py")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TEST_SCRIPTS = ("tests/test_pshell.py", "tests/test_parser.py", "tests/test_mfclient.py",
+                "tests/test_s3client.py", "tests/test_runner.py")
 
 
 class TestRunnerStatus(unittest.TestCase):

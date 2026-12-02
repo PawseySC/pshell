@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+# run from the repository root regardless of invocation directory
+cd "$(dirname "$0")"
+
 echo "Building a zip bundle with version timestamp for release"
 
 # stage the application and its dependencies outside the release directory

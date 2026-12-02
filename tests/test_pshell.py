@@ -79,7 +79,7 @@ class pshell_standard(unittest.TestCase):
         flag = False
         p = Popen([self.python, self.script, "-v", self.verbosity, "lls"], stdout=PIPE, stderr=STDOUT)
         for line in p.stdout:
-            if "test_pshell.py" in line.decode():
+            if "pshell.py" in line.decode():
                 flag = True
         self.assertTrue(flag)
 
@@ -95,7 +95,7 @@ if __name__ == '__main__':
 
     python = "python3"
     config = "test"
-    script = "pshell.py"
+    script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pshell.py")
     verbosity = "0"
 
 # class suite to test

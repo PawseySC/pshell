@@ -38,7 +38,7 @@ jobs:
         run: ./build_test
 
       - name: Test executable bundle
-        run: python test_release.py
+        run: python tests/test_release.py
 
   test-python-36:
     name: Python 3.6
@@ -63,4 +63,4 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/workspace" \
             --workdir /workspace \
             python:3.6.15-bullseye \
-            bash -ec 'python -m pip install -r requirements.txt && ./test_all && python test_release.py'
+            bash -ec 'python -m pip install -r requirements.txt && ./test_all && python tests/test_release.py'
